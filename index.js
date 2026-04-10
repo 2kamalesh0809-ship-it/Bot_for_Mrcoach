@@ -34,10 +34,6 @@ app.get('/', (_, res) => {
   res.send('MRCoach Fitness bot is running');
 });
 
-app.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
-});
-
 const BRAND_NAME = process.env.BRAND_NAME || 'MRCoach Fitness';
 const BANK_NAME = process.env.BANK_NAME || 'Your Bank Name';
 const BANK_ACC_NO = process.env.BANK_ACC_NO || '0000000000';
@@ -130,6 +126,7 @@ function createClient() {
     }),
     puppeteer: {
       headless: true,
+      handleSIGINT: false,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
@@ -137,7 +134,9 @@ function createClient() {
         '--disable-accelerated-2d-canvas',
         '--no-first-run',
         '--no-zygote',
-        '--disable-gpu'
+        '--disable-gpu',
+        '--disable-software-rasterizer',
+        '--disable-extensions'
       ]
     }
   });
@@ -179,7 +178,10 @@ async function startBot() {
   }
   waClient = createClient();
   botStatus = 'LOADING';
-  waClient.initialize();
+  console.log('Bot starting in 5 seconds...');
+  setTimeout(() => {
+    waClient.initialize();
+  }, 5000);
 }
 
 async function stopBot() {
@@ -193,9 +195,113 @@ async function stopBot() {
   botStatus = 'DISCONNECTED';
 }
 
+// ---- FAQ HANDLER ----
+async function handleFaq(msg, lower) {
+  const faqs = [
+    {
+      keywords: ['what is mr coach', 'what is mr. coach', 'about mrcoach'],
+      answer: 'Mr. Coach is a platform where clients share their fitness or wellness requirements, and verified professionals like us connect directly to provide personalized guidance.'
+    },
+    {
+      keywords: ['genuine', 'safe', 'middleman', 'middlemen'],
+      answer: 'Yes, Mr. Coach is a verified platform with genuine client requests. There are no middlemen—clients connect directly with professionals.'
+    },
+    {
+      keywords: ['get my contact', 'how did you get my number', 'how did you get my contact'],
+      answer: 'You submitted your requirement on the Mr. Coach platform, and your request was shared with me as a verified coach.'
+    },
+    {
+      keywords: ['pay', 'charges', 'free', 'cost'],
+      answer: 'There are no charges to connect. You only pay if you choose to continue with training or consultation.'
+    },
+    {
+      keywords: ['certified', 'verified', 'qualification'],
+      answer: 'Yes, I am a certified professional. Only verified coaches are allowed to connect with clients through Mr. Coach.'
+    },
+    {
+      keywords: ['how training', 'conducted', 'online', 'offline', 'hybrid'],
+      answer: 'Training can be conducted based on your preference—online, offline, or a hybrid model.'
+    },
+    {
+      keywords: ['results', 'expect', 'measurable'],
+      answer: 'Based on your goals, I will provide a structured plan. With consistency, you can expect effective and measurable results.'
+    },
+    {
+      keywords: ['why choose you', 'better than others'],
+      answer: 'I provide personalized guidance, consistent support, and a plan tailored specifically to your goals—no generic programs.'
+    },
+    {
+      keywords: ['how soon', 'when start', 'get started'],
+      answer: 'We can get started immediately. We can begin with a quick consultation to understand your goals.'
+    },
+    {
+      keywords: ['gym', 'better than gym'],
+      answer: 'A gym provides access to equipment, but with personal coaching, you get structured guidance, accountability, and faster results.'
+    },
+    {
+      keywords: ['charges', 'price', 'fee', 'cost', 'how much'],
+      answer: 'Charges depend on your goals and plan type. I can suggest the best option after a quick consultation.'
+    },
+    {
+      keywords: ['demo', 'trial', 'test'],
+      answer: 'Yes, we can arrange a trial/demo session to help you understand the training approach.\nDemo Link: https://www.mrcoach.in/book-demo'
+    },
+    {
+      keywords: ['no time', 'busy', 'schedule', 'don\'t have time'],
+      answer: 'No problem. I can design a flexible plan that fits your schedule, even with limited time.'
+    },
+    {
+      keywords: ['medical', 'condition', 'injury', 'disease', 'safe'],
+      answer: 'Yes, I can customize your plan based on your condition to ensure safe and effective training.'
+    },
+    {
+      keywords: ['diet', 'food', 'eat', 'meal plan', 'nutrition'],
+      answer: 'Yes, I provide basic diet guidance along with training to support your results.'
+    },
+    {
+      keywords: ['how many days', 'days per week', 'frequency'],
+      answer: 'It depends on your goal, but typically 3–5 days per week is enough for good results.'
+    },
+    {
+      keywords: ['how long', 'how many months', 'time', 'results'],
+      answer: 'You can start noticing changes within a few weeks with proper consistency and guidance.'
+    },
+    {
+      keywords: ['equipment', 'dumbbell', 'weights', 'gym kit'],
+      answer: 'Not necessarily. I can design workouts with or without equipment based on your setup.'
+    },
+    {
+      keywords: ['home', 'house', 'training at home'],
+      answer: 'Yes, I offer home-based training plans and guidance as per your preference.'
+    },
+    {
+      keywords: ['failed', 'tried before', 'gave up', 'back on track'],
+      answer: 'That’s completely okay. With proper guidance and a structured plan, we can get you back on track.'
+    }
+  ];
+
+  for (const faq of faqs) {
+    if (faq.keywords.some(k => lower.includes(k))) {
+      await msg.reply(faq.answer);
+      return true;
+    }
+  }
+  return false;
+}
+
 // ---- MESSAGE HANDLER ----
+const lastProcessedTime = new Map();
+
 async function handleMessage(msg) {
   const chatId = msg.from;
+
+  // IMPORTANT: Anti-burst logic (Prevents triple messages from Instagram/Ads)
+  const now = Date.now();
+  if (lastProcessedTime.has(chatId) && (now - lastProcessedTime.get(chatId)) < 2000) {
+    return;
+  }
+  lastProcessedTime.set(chatId, now);
+
   const text = (msg.body || '').trim();
   const lower = text.toLowerCase();
 
@@ -209,7 +315,7 @@ async function handleMessage(msg) {
   if (['menu', 'main', 'start'].includes(lower)) {
     await resetSession(chatId);
     session = await loadSession(chatId);
-    await sendMainMenu(msg);
+    await welcomeAndMenu(msg);
     return;
   }
 
@@ -252,33 +358,63 @@ async function handleMessage(msg) {
   const greetings = ['hi', 'hello', 'hey', 'hii', 'hai', 'start', 'menu', BRAND_NAME.toLowerCase()];
   const acknowledgments = ['thank you', 'thanks', 'ok', 'okay', 'thx'];
 
-  if (greetings.includes(lower)) {
+  const clientAdKeywords = [
+    'client', 'cleint', 'coaching', 'fitness', 'demo', 'training', 'workout', 'gym', 'athlete',
+    'personal trainer', 'online training', 'home training', 'physio', 'yoga',
+    'nutrition', 'diet', 'weight loss', 'muscle build', 'exercise', 'rehab', 'wellness'
+  ];
+  const coachAdKeywords = [
+    'coach', 'join', 'community', 'partner', 'certified', 'hiring', 'onboarding',
+    'pro', 'staff', 'expert', 'professional', 'trainer registration', 'apply as coach',
+    'freelance', 'job', 'certification'
+  ];
+
+  // Direct Ad Keyword Check
+  if (clientAdKeywords.some(k => lower.includes(k)) && session.step === 'MAIN_MENU') {
+    await handleRoleChoice(msg, session, '1');
+    await saveSession(chatId, session);
+    return;
+  }
+
+  if (coachAdKeywords.some(k => lower.includes(k)) && session.step === 'MAIN_MENU') {
+    await handleRoleChoice(msg, session, '2');
+    await saveSession(chatId, session);
+    return;
+  }
+
+  // Flexible greeting check
+  if (greetings.some(g => lower.includes(g))) {
     await welcomeAndMenu(msg);
     return;
   }
 
   if (acknowledgments.includes(lower)) {
     await resetSession(chatId);
-    await msg.reply('You\'re welcome! Let us know if you need anything else from *MRCoach*. Have a great day! 💪');
+    await msg.reply(`You're welcome! Let us know if you need anything else from *${BRAND_NAME}*. Have a great day! 💪`);
     return;
   }
 
   try {
     switch (session.step) {
       case 'MAIN_MENU':
+        // Try FAQ first if it's not a direct role choice
+        if (lower !== '1' && lower !== '2') {
+          const handledFaq = await handleFaq(msg, lower);
+          if (handledFaq) return;
+        }
         await handleRoleChoice(msg, session, lower);
         break;
-      case 'COLLECT_CLIENT_NAME':
-        await handleClientName(msg, session, text);
+      case 'COLLECT_CLIENT_NAME_GENDER':
+        await handleClientNameGender(msg, session, text);
         break;
-      case 'COLLECT_CLIENT_GENDER':
-        await handleClientGender(msg, session, lower);
+      case 'COLLECT_CLIENT_SERVICE':
+        await handleClientService(msg, session, lower);
+        break;
+      case 'COLLECT_CLIENT_SPEC':
+        await handleClientSpec(msg, session, lower);
         break;
       case 'COLLECT_CLIENT_LOCATION':
         await handleClientLocation(msg, session, text);
-        break;
-      case 'COLLECT_CLIENT_GOAL':
-        await handleClientGoal(msg, session, text);
         break;
       case 'COLLECT_COACH_NAME':
         await handleCoachName(msg, session, text);
@@ -318,7 +454,7 @@ async function handleMessage(msg) {
         break;
       default:
         await resetSession(chatId);
-        await sendMainMenu(msg);
+        await welcomeAndMenu(msg);
     }
     await saveSession(chatId, session);
   } catch (err) {
@@ -338,8 +474,8 @@ async function welcomeAndMenu(msg) {
     `👋 *Welcome to ${BRAND_NAME}!*` + '\n\n' +
     'India\'s Most Trusted Coaching Platform for athletes and fitness enthusiasts.\n\n' +
     'How would you like to proceed?\n' +
-    '1. I am a *Client* (Looking for coaching/services)\n' +
-    '2. I am a *Coach* (Want to join/have queries)\n\n' +
+    '1. I am a *CLIENT* (Looking for coaching/services)\n' +
+    '2. I am a *COACH* (Want to join/have queries)\n\n' +
     'Reply with 1 or 2.'
   );
 }
@@ -348,32 +484,27 @@ async function handleRoleChoice(msg, session, lower) {
   if (lower === '1') {
     session.step = 'CLIENT_SERVICES';
     await msg.reply(
-      '*Our World-Class Services*\n\n' +
-      '• *Fitness*: Personal Training, Group Classes, Cardio Zones.\n' +
-      '• *Physio*: Injury Rehab, Sports Massage, Pain Management.\n' +
-      '• *Sports*: Professional coaching & Skill Development.\n' +
-      '• *Yoga*: Hatha, Vinyasa, Meditation & Flexibility.\n' +
-      '• *Online*: Virtual coaching with 24/7 app support.\n' +
-      '• *Nutrition*: Custom Meal Plans & Dietary Analysis.\n\n' +
-      '👉 *Book a Free Demo:* https://www.mrcoach.in/book-demo\n\n' +
-      'To help you better, please tell us your name.'
+      '🌍 *Our World-Class Services*\n\n' +
+      '🏋️ *Fitness*\n• Personal Training\n• Group Classes\n• Cardio Zones\n\n' +
+      '🩺 *Physiotherapy*\n• Injury Rehabilitation\n• Sports Massage\n• Pain Management\n\n' +
+      '🏅 *Sports Coaching*\n• Professional Coaching\n• Skill Development\n\n' +
+      '🧘 *Yoga*\n• Hatha Yoga\n• Vinyasa Yoga\n• Meditation & Flexibility\n\n' +
+      '💻 *Online Coaching*\n• Virtual Training\n• 24/7 App Support\n\n' +
+      '🥗 *Nutrition*\n• Custom Meal Plans\n• Dietary Analysis\n\n' +
+      '👉 *Book a Free Demo*\nhttps://www.mrcoach.in/book-demo'
     );
-    session.step = 'COLLECT_CLIENT_NAME';
+    await msg.reply('what is ur name?\n\nPlease select your Gender: Male Female Other');
+    session.step = 'COLLECT_CLIENT_NAME_GENDER';
   } else if (lower === '2') {
     session.step = 'COLLECT_COACH_NAME';
-    const promoPath = path.join(__dirname, 'WhatsApp Image 2026-03-23 at 6.34.53 PM (1).jpeg');
-    const coachMsg = '🏋️ *Welcome to Mr.COACH FITNESS COMPANY*\n\n' +
+    const promoPath = path.join(__dirname, 'Whatsapp dm poster.png');
+    const coachMsg = `🏋️ *Welcome to ${BRAND_NAME}*\n\n` +
       'Are you a *Certified Fitness Coach / Physiotherapist / Yoga Trainer / Sports Coach / Dietitian / Massage Therapist?*\n\n' +
       'If yes, please:\n\n' +
       '1️⃣ Download the Mr.Coach App – [ https://play.google.com/store/apps/details?id=com.mrcoach.pro ]\n\n' +
       '2️⃣ Join our Coaches WhatsApp Community – [ https://chat.whatsapp.com/F1cDrGmE8VhHNHbamTO0Me ]\n\n' +
       '3️⃣ Watch the Tutorial Videos on YouTube – [ https://youtu.be/awQgQpxhwc0?si=dCzObleqSY97JI1k ]\n\n' +
       '4️⃣ Start accessing client leads.\n\n' +
-      'Reply with:👇\n\n' +
-      'Name:\n' +
-      'City:\n' +
-      'Specialization:\n' +
-      'Experience (Years):\n\n' +
       'Our Mr.Coach Team will guide you further. 💪📲';
 
     if (fs.existsSync(promoPath)) {
@@ -383,37 +514,66 @@ async function handleRoleChoice(msg, session, lower) {
       await msg.reply(coachMsg);
     }
   } else {
-    await msg.reply('Please reply with 1 for Client or 2 for Coach.');
+    // If it's not 1 or 2, and wasn't an FAQ (checked in handleMessage), prompt them
+    await msg.reply('Please reply with 1 for CLIENT or 2 for COACH.');
   }
 }
 
-async function handleClientName(msg, session, text) {
+async function handleClientNameGender(msg, session, text) {
   if (!text || text.length < 2) {
-    await msg.reply('Please enter your name.');
+    await msg.reply('Please enter your name and gender.');
     return;
   }
-  session.temp.clientName = text.trim();
-  session.step = 'COLLECT_CLIENT_GENDER';
+
+  // Try to parse name and gender if sent together
+  const genderRegex = /(male|female|other)/i;
+  const match = text.match(genderRegex);
+
+  if (match) {
+    session.temp.clientGender = match[0].charAt(0).toUpperCase() + match[0].slice(1).toLowerCase();
+    session.temp.clientName = text.replace(genderRegex, '').replace(/[, ]+$/, '').trim();
+  } else {
+    session.temp.clientName = text.trim();
+    session.temp.clientGender = '-'; // Default if not found
+  }
+
+  session.step = 'COLLECT_CLIENT_SERVICE';
   await msg.reply(
-    `Nice to meet you, *${session.temp.clientName}*!\n\n` +
-    'Please select your *Gender*:\n' +
-    '1. Male\n' +
-    '2. Female\n' +
-    '3. Other'
+    `Nice to meet you, ${session.temp.clientName}!\n\n` +
+    'Please select your service: Home Training or Online Training'
   );
 }
 
-async function handleClientGender(msg, session, lower) {
-  if (lower === '1') session.temp.clientGender = 'Male';
-  else if (lower === '2') session.temp.clientGender = 'Female';
-  else if (lower === '3') session.temp.clientGender = 'Other';
+async function handleClientService(msg, session, lower) {
+  if (lower.includes('home')) session.temp.clientService = 'Home Training';
+  else if (lower.includes('online')) session.temp.clientService = 'Online Training';
   else {
-    await msg.reply('Please reply with 1, 2, or 3 for Gender.');
+    await msg.reply('Please select: Home Training or Online Training');
     return;
   }
 
+  session.step = 'COLLECT_CLIENT_SPEC';
+  await msg.reply(
+    'Great choice! To help match you with the best professional, please choose your specialization:\n\n' +
+    '• Alternative Therapy\n' +
+    '• Diet & Nutrition\n' +
+    '• Fitness Training\n' +
+    '• Massage & Recovery\n' +
+    '• Mental Fitness Coaching\n' +
+    '• Physiotherapy & Rehab\n' +
+    '• Sports Coaching\n' +
+    '• Yoga & Mental Wellness'
+  );
+}
+
+async function handleClientSpec(msg, session, lower) {
+  session.temp.clientSpec = msg.body.trim();
   session.step = 'COLLECT_CLIENT_LOCATION';
-  await msg.reply('Great! Which city/location are you from?');
+  await msg.reply(
+    'Great! Could you please share your location details?\n\n' +
+    '• Area:\n' +
+    '• Pincode:'
+  );
 }
 
 async function handleClientLocation(msg, session, text) {
@@ -421,34 +581,41 @@ async function handleClientLocation(msg, session, text) {
     await msg.reply('Please enter your location.');
     return;
   }
-  session.temp.clientLocation = text.trim();
-  session.step = 'COLLECT_CLIENT_GOAL';
-  await msg.reply('What is your primary fitness goal? (e.g., Weight loss, Muscle gain, Sports performance)');
-}
+  const pincodeMatch = text.match(/\b\d{6}\b/);
+  const pincode = pincodeMatch ? pincodeMatch[0] : '-';
+  const locationClean = text.replace(pincodeMatch ? pincodeMatch[0] : '', '').trim();
 
-async function handleClientGoal(msg, session, text) {
-  if (!text || text.length < 2) {
-    await msg.reply('Please describe your goal.');
-    return;
-  }
-  session.temp.clientGoal = text.trim();
+  session.temp.pincode = pincode;
+  session.temp.clientLocation = locationClean || text.trim();
 
   // Save Client Lead
   try {
-    const phone = msg.from.replace('@c.us', '');
+    const contact = await msg.getContact();
+    const phone = contact.number || msg.from.split('@')[0];
+
     await saveClientLead(msg.from, {
       name: session.temp.clientName,
       gender: session.temp.clientGender,
+      service_type: session.temp.clientService,
+      specialization: session.temp.clientSpec,
       phone: phone,
       location: session.temp.clientLocation,
-      goal: session.temp.clientGoal
+      pincode: session.temp.pincode,
+      goal: '-' // Goal step removed
     });
   } catch (err) {
     console.error('Error saving client lead:', err);
   }
 
-  await msg.reply('✅ *Details Received!*\n\nThank you for sharing your goals. To help us better understand your needs, please fill out our *Free Demo Form* on our website:\n\n👉 https://www.mrcoach.in/book-demo\n\nOur team will reach out to you shortly! 💪');
-  await resetSession(msg.from);
+  await msg.reply(
+    '✅ Thank you for your time.\n\n' +
+    'We look forward to assisting you in reaching your goals.'
+  );
+
+  // Reset session
+  session.step = 'MAIN_MENU';
+  session.temp = {};
+  session.cart = [];
 }
 
 async function handleCoachName(msg, session, text) {
@@ -507,8 +674,12 @@ async function handleCoachExp(msg, session, text) {
 
   // Save Coach Lead
   try {
+    const contact = await msg.getContact();
+    const phone = contact.number || msg.from.split('@')[0];
+
     await saveCoachLead(msg.from, {
       name: session.temp.coachName,
+      phone: phone,
       city: session.temp.coachCity,
       specialization: session.temp.coachSpec,
       experience: session.temp.coachExp
@@ -527,22 +698,25 @@ async function handleCoachExp(msg, session, text) {
         '2) Sign Up\n' +
         '3) Complete Profile\n' +
         '4) Start Getting Clients\n\n' +
-        'Wishing you success with Mr.Coach Fitness Company\n\n' +
+        `Wishing you success with ${BRAND_NAME}\n\n` +
         'https://play.google.com/store/apps/details?id=com.mrcoach.pro'
     });
   } else {
     // Fallback if image is missing
     await msg.reply(
-      'Register on *MR.COACH PRO* in 4 Easy Steps\n\n' +
+      `Register on *${BRAND_NAME} PRO* in 4 Easy Steps\n\n` +
       '1) Download: https://play.google.com/store/apps/details?id=com.mrcoach.pro\n' +
       '2) Sign Up\n' +
       '3) Complete Profile\n' +
       '4) Start Getting Clients\n\n' +
-      'Wishing you success with Mr.Coach Fitness Company'
+      `Wishing you success with ${BRAND_NAME}`
     );
   }
 
-  await resetSession(msg.from);
+  // Reset session locally so it's saved correctly at the end of handleMessage
+  session.step = 'MAIN_MENU';
+  session.temp = {};
+  session.cart = [];
 }
 
 async function handleOffersMenu(msg, session, lower) {
@@ -651,14 +825,18 @@ async function handleCartDecision(msg, session, lower) {
   } else if (lower === '2') {
     if (!session.cart.length) {
       await msg.reply('Your cart is empty. Type "menu" to start again.');
-      await resetSession(msg.from);
+      session.step = 'MAIN_MENU';
+      session.temp = {};
+      session.cart = [];
       return;
     }
     session.step = 'COLLECT_NAME';
     await msg.reply('Please type your *full name* for enrollment.');
   } else if (lower === '3') {
     await msg.reply('Order cancelled. Type "menu" to start again anytime.');
-    await resetSession(msg.from);
+    session.step = 'MAIN_MENU';
+    session.temp = {};
+    session.cart = [];
   } else {
     await msg.reply('Please reply with 1 to add more, 2 to checkout, or 3 to cancel.');
   }
@@ -740,7 +918,9 @@ async function handlePaymentConfirmation(msg, session, lower) {
   let total = 0;
   for (const item of session.cart) total += item.lineTotal;
 
-  const phoneRaw = msg.from.replace('@c.us', '');
+  const contact = await msg.getContact();
+  const phoneRaw = contact.number || msg.from.split('@')[0];
+
   const orderData = {
     items: session.cart,
     total,
@@ -775,7 +955,10 @@ async function handlePaymentConfirmation(msg, session, lower) {
     );
   }
 
-  await resetSession(msg.from);
+  // Reset session locally so it's saved correctly at the end of handleMessage
+  session.step = 'MAIN_MENU';
+  session.temp = {};
+  session.cart = [];
 }
 
 // ---- ADMIN ROUTES ----

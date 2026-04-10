@@ -453,8 +453,11 @@
                     <th>Time</th>
                     <th>Name</th>
                     <th>Gender</th>
+                    <th>Category</th>
+                    <th>Specialization</th>
                     <th>Phone</th>
                     <th>Location</th>
+                    <th>Pincode</th>
                     <th>Requirement</th>
                     <th>Status</th>
                     <th style="text-align: right;">Actions</th>
@@ -788,8 +791,11 @@
           <td class="col-loc">${new Date(l.created_at).toLocaleDateString()}</td>
           <td class="col-name">${l.name || 'User'}</td>
           <td>${l.gender || '-'}</td>
-          <td class="col-phone">${l.phone}</td>
+          <td class="col-loc">${l.service_type || '-'}</td>
+          <td class="col-loc">${l.specialization || '-'}</td>
+          <td class="col-phone">${(l.phone || '').split('@')[0]}</td>
           <td class="col-loc">${l.location || '-'}</td>
+          <td class="col-loc">${l.pincode || '-'}</td>
           <td class="col-loc text-truncate" style="max-width:150px">${l.goal || '-'}</td>
           <td><span class="status-badge badge-${l.status.toLowerCase()}">${l.status}</span></td>
           <td class="actions-col">
@@ -826,7 +832,7 @@
         row.innerHTML = `
           <td class="col-loc">${new Date(l.created_at).toLocaleDateString()}</td>
           <td class="col-name">${l.name || 'Coach'}</td>
-          <td class="col-phone">${l.wa_id.split('@')[0]}</td>
+          <td class="col-phone">${(l.phone || l.wa_id).split('@')[0]}</td>
           <td class="col-loc">${l.city || '-'}</td>
           <td class="col-loc">${l.specialization || '-'}</td>
           <td class="col-loc">${l.experience || '-'}</td>
@@ -853,14 +859,18 @@
         content.innerHTML = `
                 <div class="mb-2"><strong>Name:</strong> ${data.name || 'Unknown'}</div>
                 <div class="mb-2"><strong>Gender:</strong> ${data.gender || '-'}</div>
+                <div class="mb-2"><strong>Service Category:</strong> ${data.service_type || '-'}</div>
+                <div class="mb-2"><strong>Specialization:</strong> ${data.specialization || '-'}</div>
                 <div class="mb-2"><strong>Phone:</strong> ${data.phone || '-'}</div>
                 <div class="mb-2"><strong>Location:</strong> ${data.location || '-'}</div>
+                <div class="mb-2"><strong>Pincode:</strong> ${data.pincode || '-'}</div>
                 <div class="mb-2"><strong>Fitness Goal:</strong><br>${data.goal || '-'}</div>
                 <div class="mb-2"><strong>Submitted on:</strong> ${new Date(data.created_at).toLocaleString()}</div>
             `;
       } else {
         content.innerHTML = `
                 <div class="mb-2"><strong>Name:</strong> ${data.name || 'Unknown'}</div>
+                <div class="mb-2"><strong>Phone:</strong> ${(data.phone || data.wa_id).split('@')[0]}</div>
                 <div class="mb-2"><strong>City:</strong> ${data.city || '-'}</div>
                 <div class="mb-2"><strong>Specialization:</strong> ${data.specialization || '-'}</div>
                 <div class="mb-2"><strong>Work Experience:</strong><br>${data.experience || '-'}</div>
@@ -901,11 +911,11 @@
         doc.text(`MRCoach ${type.toUpperCase()} LEADS`, 14, 15);
 
         const head = type === 'clients'
-          ? [['Date', 'Name', 'Phone', 'Location', 'Goal', 'Status']]
+          ? [['Date', 'Name', 'Category', 'Specialization', 'Phone', 'Location', 'Pincode', 'Goal', 'Status']]
           : [['Date', 'Name', 'City', 'Spec', 'Exp', 'Status']];
 
         const body = data.map(l => type === 'clients'
-          ? [new Date(l.created_at).toLocaleDateString(), l.name, l.phone, l.location, l.goal, l.status]
+          ? [new Date(l.created_at).toLocaleDateString(), l.name, l.service_type, l.specialization, l.phone, l.location, l.pincode, l.goal, l.status]
           : [new Date(l.created_at).toLocaleDateString(), l.name, l.city, l.specialization, l.experience, l.status]
         );
 

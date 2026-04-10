@@ -5,6 +5,10 @@ const path = require('path');
 const dbPath = path.join(__dirname, 'mrcoach_bot.db');
 const db = new sqlite3.Database(dbPath);
 
+// Enable WAL mode for high concurrency (better performance for 100+ messages)
+db.run('PRAGMA journal_mode = WAL');
+db.run('PRAGMA busy_timeout = 5000'); // Wait up to 5s if DB is locked
+
 function run(sql, params = []) {
   return new Promise((resolve, reject) => {
     db.run(sql, params, function (err) {
@@ -107,8 +111,11 @@ async function init() {
       wa_id TEXT NOT NULL,
       name TEXT,
       gender TEXT,
+      service_type TEXT,
+      specialization TEXT,
       phone TEXT,
       location TEXT,
+      pincode TEXT,
       goal TEXT,
       status TEXT DEFAULT 'PENDING',
       created_at TEXT DEFAULT (datetime('now'))
@@ -120,6 +127,7 @@ async function init() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       wa_id TEXT NOT NULL,
       name TEXT,
+      phone TEXT,
       city TEXT,
       specialization TEXT,
       experience TEXT,
@@ -131,7 +139,11 @@ async function init() {
   // Migration: Ensure status and gender columns exist in existing tables
   try { await run('ALTER TABLE client_leads ADD COLUMN status TEXT DEFAULT "PENDING"'); } catch (e) { }
   try { await run('ALTER TABLE client_leads ADD COLUMN gender TEXT'); } catch (e) { }
+  try { await run('ALTER TABLE client_leads ADD COLUMN service_type TEXT'); } catch (e) { }
+  try { await run('ALTER TABLE client_leads ADD COLUMN specialization TEXT'); } catch (e) { }
   try { await run('ALTER TABLE coach_leads ADD COLUMN status TEXT DEFAULT "PENDING"'); } catch (e) { }
+  try { await run('ALTER TABLE coach_leads ADD COLUMN phone TEXT'); } catch (e) { }
+  try { await run('ALTER TABLE client_leads ADD COLUMN pincode TEXT'); } catch (e) { }
 }
 
 module.exports = {

@@ -14,13 +14,17 @@ async function patch() {
       );
     `);
 
-    // Try to add invoice columns (ignore errors if they already exist)
-    try {
-      await run(`ALTER TABLE orders ADD COLUMN invoice_no TEXT;`);
-    } catch { }
-    try {
-      await run(`ALTER TABLE orders ADD COLUMN invoice_pdf TEXT;`);
-    } catch { }
+    // Try to add invoice columns
+    try { await run(`ALTER TABLE orders ADD COLUMN invoice_no TEXT;`); } catch { }
+    try { await run(`ALTER TABLE orders ADD COLUMN invoice_pdf TEXT;`); } catch { }
+
+    // Add phone to coach_leads
+    try { await run(`ALTER TABLE coach_leads ADD COLUMN phone TEXT;`); } catch { }
+
+    // Clean up existing numbers in client_leads
+    await run(`UPDATE client_leads SET phone = REPLACE(phone, '@c.us', '') WHERE phone LIKE '%@c.us%'`);
+    await run(`UPDATE client_leads SET phone = REPLACE(phone, '@lid', '') WHERE phone LIKE '%@lid%'`);
+    console.log('Cleaned up client lead phone numbers.');
 
     // Seed some products if table empty
     const { get } = require('./db');
